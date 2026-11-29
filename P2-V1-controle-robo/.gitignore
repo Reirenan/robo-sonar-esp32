@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.venv/
+dados/experimentos/
+wifi_config.h
