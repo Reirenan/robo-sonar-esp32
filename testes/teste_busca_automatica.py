@@ -13,7 +13,11 @@ class BuscaAutomaticaTest(unittest.TestCase):
     def test_inicio_sem_medidas_e_expansao(self):
         model = MapaAutomatico()
         self.assertEqual(model.pose, Pose())
-        model.scan([(0,80),(90,120),(180,100)])
+        points = [(0,80),(90,120),(180,100)]
+        model.scan(points)
+        self.assertIn(cell(0,120), model.tentative)
+        self.assertNotEqual(model.cells.get(cell(0,120)), OCCUPIED)
+        model.scan(points)
         self.assertEqual(model.cells[cell(0,120)], OCCUPIED)
         self.assertEqual(model.cells[cell(0,70)], FREE)
         self.assertGreater(model.bounds[3], 120)
@@ -21,6 +25,7 @@ class BuscaAutomaticaTest(unittest.TestCase):
     def test_duas_varreduras_confiaveis_removem_marca(self):
         model = MapaAutomatico()
         target = cell(0,45)
+        model.scan([(90,45)])
         model.scan([(90,45)])
         model.scan([(90,None)])
         self.assertNotIn(target,model.clearing)
@@ -35,6 +40,7 @@ class BuscaAutomaticaTest(unittest.TestCase):
     def test_roda_em_movimento_invalida_referencia_para_remover(self):
         model = MapaAutomatico()
         target = cell(0,45)
+        model.scan([(90,45)])
         model.scan([(90,45)])
         model.integrate("f",200)
         with patch("Navegacao.reconhecer_pose",return_value=None):
@@ -208,6 +214,7 @@ class BuscaAutomaticaTest(unittest.TestCase):
     def test_ecos_incertos_de_varreduras_antigas_nao_acumulam(self):
         model = MapaAutomatico()
         model.scan([(90,45)])
+        model.scan([(90,45)])
         model.integrate("l",100)
         old_mark = cell(0,45)
         with patch("Navegacao.reconhecer_pose",return_value=None):
@@ -220,6 +227,7 @@ class BuscaAutomaticaTest(unittest.TestCase):
 
     def test_sondagem_nao_altera_mapa_nem_votos(self):
         model = MapaAutomatico()
+        model.scan([(90,45)])
         model.scan([(90,45)])
         target = cell(0,45)
         model.scan([(90,120)])

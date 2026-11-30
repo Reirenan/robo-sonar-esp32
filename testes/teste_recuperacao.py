@@ -228,6 +228,7 @@ class RecuperacaoTest(unittest.TestCase):
         mapa.cells.update({(x, y): FREE for x in range(-4, 5) for y in range(-4, 9)})
         nav = Navigator(None, mapa, Event(), lambda _: None)
         mapa.scan([(90, 26)])
+        mapa.scan([(90, 26)])
         self.assertEqual(mapa.cells[0, 2], OCCUPIED)
         with patch.object(nav, "move", return_value=True) as move:
             self.assertFalse(nav.decision(26, allow_turn=False))
@@ -240,6 +241,7 @@ class RecuperacaoTest(unittest.TestCase):
 
     def test_sonar_na_ponta_projeta_leituras_a_partir_do_sensor(self):
         mapa = MapaAutomatico(PerfilAutomatico(sensor_forward=12))
+        mapa.scan([(90, 22.6)])
         mapa.scan([(90, 22.6)])
         self.assertEqual(mapa.cells[0, 3], OCCUPIED)
         self.assertNotEqual(mapa.cells[0, 2], OCCUPIED)
@@ -385,3 +387,27 @@ class RecuperacaoTest(unittest.TestCase):
             self.assertEqual(nav.safe_forward_step(50),5)
             nav.forward_limit = 350
             self.assertEqual(nav.safe_forward_step(90),9.8)
+
+    def test_eco_isolado_continua_provisorio_e_sai_com_leitura_alem(self):
+        mapa = MapaAutomatico()
+        target = (0, 2)
+        mapa.scan([(90,26)])
+        self.assertIn(target,mapa.swept_blockers(distance=9))
+        mapa.quick_observation([(90,26)])
+        self.assertNotEqual(mapa.cells.get(target),OCCUPIED)
+        mapa.scan([(90,None)])
+        self.assertIn(target,mapa.tentative)
+        mapa.scan([(90,90)])
+        self.assertEqual(mapa.cells[target],FREE)
+        self.assertNotIn(target,mapa.tentative)
+        self.assertNotIn(target,mapa.pending_hits)
+
+    def test_pose_incerta_nao_transforma_eco_novo_em_barreira(self):
+        mapa = MapaAutomatico()
+        mapa.scan([(90,70)])
+        mapa.integrate("l",100)
+        with patch("Navegacao.reconhecer_pose",return_value=None):
+            mapa.scan([(90,60)])
+            mapa.scan([(90,60)])
+        self.assertTrue(mapa.tentative)
+        self.assertFalse(any(v==OCCUPIED for v in mapa.cells.values()))

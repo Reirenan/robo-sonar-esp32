@@ -62,7 +62,7 @@ class Panel:
         view = ttk.Frame(body)
         view.pack(fill="both",expand=True)
         self.legend = ttk.Label(body,padding=(0,8),
-                                text="Azul: livre   ·   Vermelho: obstáculo   ·   Âmbar: em revisão   ·   Violeta: bloqueio da manobra   ·   Verde: trajetória")
+                                text="Azul: livre · Vermelho: confirmado · Laranja: eco provisório · Âmbar: em revisão · Violeta: bloqueio · Verde: trajetória")
         self.legend.pack(side="bottom",anchor="w")
         self.viewport = None
         self.canvas = tk.Canvas(view, bg="#0b151c", highlightthickness=0)
@@ -115,7 +115,9 @@ class Panel:
         result = MapaAutomatico(model.profile)
         result.pose, result.trail = model.pose, list(model.trail)
         result.cells = model.cells.copy()
-        result.tentative = set(model.quick_hits if model.quick_active else model.tentative)
+        result.tentative = model.tentative | {
+            key for key in model.quick_hits if model.cells.get(key) != OCCUPIED
+        }
         result.clearing = dict(model.clearing)
         result.awaiting_echo = set(model.awaiting_echo)
         result.directions = dict(model.directions)

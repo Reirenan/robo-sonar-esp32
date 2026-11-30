@@ -418,6 +418,7 @@ class MapaAutomatico(Map):
         self.frontier_target = None
         self.edge_target = None
         self.last_scan_hits = set()
+        self.pending_hits = set()
         self.frontier_path = []
         self.maneuver_blockers = {}
         self.tentative_reference = None
@@ -443,7 +444,12 @@ class MapaAutomatico(Map):
     def scan(self, points):
         corrected = None
         if self.has_scan and not self.stationary_reference:
-            corrected = reconhecer_pose(self.cells, self.pose, points, self.profile.sensor_forward,
+            references = self.cells
+            # Na partida ainda não existem paredes confirmadas. Os ecos
+            # da última pose confiável servem só para iniciar a localização.
+            if len(self.pending_hits) >= 4 and sum(v == OCCUPIED for v in self.cells.values()) < 4:
+                references = self.cells | dict.fromkeys(self.pending_hits,OCCUPIED)
+            corrected = reconhecer_pose(references, self.pose, points, self.profile.sensor_forward,
                                        allow_translation=self.translated_since_reference)
         self.localized = self.stationary_reference or corrected is not None
         if corrected:
@@ -464,35 +470,33 @@ class MapaAutomatico(Map):
             hits.add(cell(sensor_x+dx,sensor_y+dy))
             free.update(ray_cells(sensor_x,sensor_y,dx,dy,CELL))
         self.last_scan_hits = hits
-        if self.has_scan and not self.localized:
-            # Na mesma pose, uma célula que bloqueou a manobra só perde
-            # o veto provisório quando um feixe válido passa além dela.
-            previous_blockers = set().union(*self.maneuver_blockers.values())
-            retained = (previous_blockers & self.tentative) - free if self.tentative_reference == pose else set()
-            self.tentative = (hits | retained) - {k for k in hits if self.cells.get(k) == OCCUPIED}
-            self.tentative_reference = pose
-            # Votos de limpeza de marcas confirmadas são preservados; ecos
-            # transitórios anteriores deixam de interferir no próximo quadro.
-            self.clearing = {k:v for k,v in self.clearing.items()
-                             if self.cells.get(k) == OCCUPIED or k in self.tentative}
-        else:
-            self.tentative.clear()
-            self.tentative_reference = None
-            for key in hits:
+        # Um eco isolado bloqueia manobras na leitura atual, mas só
+        # vira parede persistente ao reaparecer em outra varredura com
+        # pose confiável. Uma sondagem curta nunca confirma esse mapa.
+        clear_rays = free - hits
+        retained = set()
+        if self.tentative_reference == pose:
+            # Uma varredura sem retorno não libera a última observação.
+            # Com retorno, só mantém os vetos locais não contraditos.
+            previous = set().union(*self.maneuver_blockers.values()) if hits else self.tentative
+            retained = (previous & self.tentative) - clear_rays
+        if self.localized and hits:
+            for key in hits & self.pending_hits:
                 self.cells[key] = OCCUPIED
-                self.tentative.discard(key)
-        # Um retorno novo confirma que a célula ainda não deve ser removida.
+            self.pending_hits = {key for key in hits if self.cells.get(key) != OCCUPIED}
+        confirmed_hits = {key for key in hits if self.cells.get(key) == OCCUPIED}
+        self.tentative = (hits | retained) - confirmed_hits
+        self.tentative_reference = pose
         for key in hits:
             self.clearing.pop(key,None)
-        for key in free-hits:
-            if self.cells.get(key) == OCCUPIED or key in self.tentative:
+        for key in clear_rays:
+            if self.cells.get(key) == OCCUPIED:
                 if not self.localized:
                     continue
                 self.clearing[key] = self.clearing.get(key,0)+1
                 if self.clearing[key] < 2:
                     continue
                 del self.clearing[key]
-                self.tentative.discard(key)
             self.cells[key] = FREE
         # Sem retorno, a leitura só muda a etiqueta da marca. Ela nunca
         # fornece a evidência geométrica necessária para declarar espaço livre.
@@ -514,7 +518,7 @@ class MapaAutomatico(Map):
         for angle, cm in returns(points):
             if cm > 55 and self.localized:
                 self.blocked.discard(self.chave_direcao(pose.heading+angle-90))
-        self.observar_passagens(hits)
+        self.observar_passagens(confirmed_hits)
 
     def quick_observation(self, points):
         # Ângulos de um mesmo repouso podem refutar um eco provisório sem
@@ -534,6 +538,8 @@ class MapaAutomatico(Map):
             free = seen_beyond - self.quick_hits
             self.quick_free = {key for key in free if self.cells.get(key) != OCCUPIED}
             self.tentative.difference_update(self.quick_free)
+            if self.stationary_reference:
+                self.pending_hits.difference_update(self.quick_free)
 
     def blockers_outside_quick(self, keys):
         for key in keys:
