@@ -585,6 +585,17 @@ class MapaAutomatico(Map):
         # Só essa área pode estar sem leitura. Uma marca registrada continua
         # bloqueando a manobra, inclusive se cair junto da pose calculada.
         under_robot = set(self.body_cells(pose.x,pose.y,pose.heading,0))
+        if distance > 0 and turn == 0:
+            fx,fy = relative(90,1,pose.heading)
+            half_projection = CELL/2 * (abs(fx) + abs(fy))
+            # No avanço reto, a proteção traseira inicial só se afasta
+            # de células inteiramente atrás do eixo central do chassi.
+            # A exceção vale para falta de leitura, nunca para um eco.
+            under_robot.update(
+                key for key in self.body_cells(pose.x,pose.y,pose.heading,padding)
+                if sum((coord-origin)*axis for coord,origin,axis
+                       in zip(midpoint(key),(pose.x,pose.y),(fx,fy))) + half_projection <= 0
+            )
         swept = set()
         for i in range(steps+1):
             fraction = i/steps

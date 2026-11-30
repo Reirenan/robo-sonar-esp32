@@ -9,16 +9,16 @@ from Navegacao import MapaAutomatico
 class FollowTheGapTest(unittest.TestCase):
     def test_fecho_por_eco_invalido_ou_angulo_ausente(self):
         self.assertEqual(encontrar_aberturas([(30,80),(60,None),(90,100),(150,100)],30),[])
-        self.assertEqual(encontrar_aberturas([(30,80),(60,45),(90,100)],30),[])
+        self.assertEqual(encontrar_aberturas([(30,80),(60,15),(90,100)],30),[])
 
     def test_empate_escolhe_esquerda(self):
         mapa = MapaAutomatico()
         nav = Navigator(None,mapa,Event(),lambda _: None)
         nav.scan_kind = "quick"
         nav.side_readings_current = True
-        nav.scan_points = [(30,90),(60,90),(90,30),(120,90),(150,90)]
+        nav.scan_points = [(30,90),(60,90),(90,10),(120,90),(150,90)]
         with patch.object(mapa,"swept_blockers",return_value=set()), patch.object(nav,"turn",return_value=True) as turn:
-            self.assertTrue(nav.decision(30,allow_turn=True))
+            self.assertTrue(nav.decision(10,allow_turn=True))
         turn.assert_called_once_with(-25)
         self.assertEqual(mapa.selected_gap[1].center,45)
 

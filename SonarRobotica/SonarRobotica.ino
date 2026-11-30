@@ -13,14 +13,14 @@ constexpr uint8_t PWM_LEFT = 175, PWM_RIGHT = 180;
 constexpr uint8_t AUTO_FORWARD_PWM_LEFT = 195, AUTO_FORWARD_PWM_RIGHT = 200;
 constexpr uint32_t MOTOR_TEST_MS = 1000, MOTOR_SETTLE_MS = 750;
 constexpr uint32_t ADVANCE_LIMIT_MS = 5000, ADVANCE_WATCHDOG_MS = 450;
-constexpr float OBSTACLE_CM = 45.0f;
+constexpr float OBSTACLE_CM = 15.0f;
 
 // Calibre os extremos para o seu SG90 e inverta se 0 graus apontar para a direita.
 constexpr uint16_t SERVO_MIN_US = 1000, SERVO_MAX_US = 2000;
 // Nesta montagem o pulso menor apontava para a direita. O mapa sempre
 // recebe o ângulo lógico: 0° à esquerda, 90° à frente, 180° à direita.
 constexpr bool REVERSE_SERVO = true;
-constexpr uint32_t AUTO_TURN_MS = 350, AUTO_FORWARD_MS = 700;
+constexpr uint32_t AUTO_TURN_MS = 350, AUTO_FORWARD_MS = 1500;
 constexpr uint32_t AUTO_REVERSE_MS = 120, AUTO_LEASE_MS = 2500;
 constexpr uint16_t MAX_CM = 400;
 constexpr uint8_t ANGLE_STEP = 10, LEFT_ANGLE = 0, LAST_ANGLE = 180;
@@ -233,7 +233,7 @@ int startAuto(const char* action, const char*& error) {
   }
   const unsigned long duration = strtoul(action + 7, &end, 10);
   const uint32_t maxDuration = direction == 'f' ? AUTO_FORWARD_MS
-                             : direction == 'b' ? AUTO_REVERSE_MS : AUTO_TURN_MS;
+                               : direction == 'b' ? AUTO_REVERSE_MS : AUTO_TURN_MS;
   if (*end || duration < 40 || duration > maxDuration) {
     error = "Duração inválida para este sentido de tração.";
     return 400;
@@ -702,7 +702,9 @@ void setup() {
   }
   const char* headers[] = {"X-Robot-Command"};
   server.collectHeaders(headers, 1);
-  server.on("/", HTTP_GET, []() { server.send_P(200, "text/html; charset=utf-8", SUPERVISORY_HTML); });
+  server.on("/", HTTP_GET, []() {
+    server.send_P(200, "text/html; charset=utf-8", SUPERVISORY_HTML);
+  });
   server.on("/state", HTTP_GET, sendState);
   server.on("/command", HTTP_POST, command);
   server.begin();

@@ -159,7 +159,7 @@ class BuscaAutomaticaTest(unittest.TestCase):
             for j in range(-7,8):
                 model.cells[i,j] = FREE
         nav = Navigator(None,model,Event(),lambda _: None)
-        nav.scan_points = [(i,left if i<90 else right if i>90 else 30)
+        nav.scan_points = [(i,left if i<90 else right if i>90 else 10)
                            for i in range(0,181,10)]
         nav.side_readings_current = True
         return model,nav
@@ -174,14 +174,14 @@ class BuscaAutomaticaTest(unittest.TestCase):
     def test_direita_quando_a_abertura_e_maior(self):
         model,nav = self.direcoes(left=70,right=130)
         with patch.object(nav,"turn",return_value=True) as turn:
-            self.assertTrue(nav.decision(32,allow_turn=True))
+            self.assertTrue(nav.decision(10,allow_turn=True))
         self.assertEqual(model.selected_direction,"r")
         turn.assert_called_once_with(25)
 
     def test_tenta_direita_quando_esquerda_esta_ocupada(self):
-        model,nav = self.direcoes(left=30,right=100)
+        model,nav = self.direcoes(left=10,right=100)
         with patch.object(nav,"turn",return_value=True) as turn:
-            self.assertTrue(nav.decision(30,allow_turn=True))
+            self.assertTrue(nav.decision(10,allow_turn=True))
         self.assertEqual(model.selected_direction,"r")
         turn.assert_called_once_with(25)
 
@@ -241,11 +241,11 @@ class BuscaAutomaticaTest(unittest.TestCase):
     def test_sondagem_curta_escolhe_lateral_sem_varredura_completa(self):
         model,nav = self.direcoes()
         result = {"state":"done","scanKind":"quick","angle":90,
-                  "points":[[30,70],[60,65],[90,32],[120,80],[150,85]]}
+                  "points":[[30,70],[60,65],[90,10],[120,80],[150,85]]}
         with patch.object(nav,"command") as command, patch.object(nav,"wait_for",return_value=result):
             front = nav.quick_observe()
         command.assert_called_once_with("probe")
-        with patch.object(nav,"turn",return_value=True) as turn:
+        with patch.object(model,"swept_blockers",return_value=set()),              patch.object(nav,"turn",return_value=True) as turn:
             self.assertTrue(nav.decision(front, allow_turn=True))
         turn.assert_called_once_with(25)
         self.assertEqual(model.selected_direction,"r")
@@ -272,7 +272,7 @@ class BuscaAutomaticaTest(unittest.TestCase):
             calls.append((front,allow_turn))
             if front == 99:
                 nav.since_scan = 25
-            return front in {30,99}
+            return front in {10,99}
 
         with patch.object(nav,"plan_frontier"), patch.object(nav,"observe",side_effect=observe), \
              patch.object(nav,"front_probe",return_value=None), \
@@ -281,7 +281,7 @@ class BuscaAutomaticaTest(unittest.TestCase):
             with self.assertRaises(StopRequested):
                 nav.explore()
         quick.assert_called_once()
-        self.assertEqual(calls,["completa",(30,True),(None,False),(99,True),"completa"])
+        self.assertEqual(calls,["completa",(10,True),(None,False),(99,True),"completa"])
 
     def test_busca_fica_ativa_apos_passagem_ou_falta_de_rota(self):
         model = MapaAutomatico()

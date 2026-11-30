@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from collections import Counter
 import math
+import random
 import time
 from statistics import median
 
@@ -24,7 +25,12 @@ class Abertura:
         return 2 * min(self.depth, 100) * math.sin(math.radians(self.last - self.first) / 2)
 
 
-def encontrar_aberturas(points, angular_step, min_depth=45):
+# Distância frontal (cm, medida no sensor) em que o avanço é cortado.
+# O robô anda livre e só para quando o obstáculo está quase à frente.
+STOP_CM = 15
+
+
+def encontrar_aberturas(points, angular_step, min_depth=STOP_CM):
     """Agrupa ecos úteis sem atravessar setores ausentes ou sem retorno."""
     runs = []
     current = []
@@ -64,6 +70,11 @@ class Navigator:
         self.turn_budget_used = 0
         self.last_direction = None
         self.forward_limit = 350
+        # Detecção de "distância igual": o robô avançou e o sonar mediu o
+        # mesmo valor, ou seja, não saiu do lugar. Vide same_distance/kick.
+        self.last_front = None
+        self.same_front = 0
+        self.forward_pulse = False
         self.reverse_limit = 0
         self.rear_origin = None
         self.rear_heading = None
@@ -173,6 +184,7 @@ class Navigator:
         state = self.wait_for(lambda s: not s["motorBusy"], 4)
         elapsed = state["autoElapsedMs"]
         self.last_direction = direction if elapsed else None
+        self.forward_pulse = direction == "f" and bool(elapsed)
         if elapsed:
             self.map.integrate(direction, elapsed)
             self.side_readings_current = False
@@ -228,7 +240,7 @@ class Navigator:
             if self.interrupt.wait(.07):
                 raise StopRequested
         # Uma leitura próxima tem precedência sobre as demais.
-        if any(cm <= 45 for cm in samples):
+        if any(cm <= STOP_CM for cm in samples):
             return min(samples)
         if len(samples) < 3:
             return None
@@ -266,7 +278,7 @@ class Navigator:
             for sign in (-1, 1):
                 lateral = [(angle, cm) for angle, cm in points if (angle - 90) * sign > 0]
                 shallow = encontrar_aberturas(lateral, spacing, min_depth=m.arena.radius)
-                openings.extend(gap for gap in shallow if gap.depth <= 45)
+                openings.extend(gap for gap in shallow if gap.depth <= STOP_CM)
         ranked = sorted(openings, key=lambda g: (-g.width, abs(g.center - 90), g.center))
         options = []
         for gap in ranked:
@@ -296,7 +308,7 @@ class Navigator:
                     blockers = cells
             if turn:
                 options.append((gap, side, turn))
-                label = "Folga para girar" if gap.depth <= 45 else "Abertura estimada"
+                label = "Folga para girar" if gap.depth <= STOP_CM else "Abertura estimada"
                 cards[side] = (gap.depth, f"{label}: {gap.width:.0f} cm")
                 m.maneuver_blockers.pop(side, None)
             else:
@@ -312,7 +324,7 @@ class Navigator:
                 and not self.map.clearing):
             # Com folga e pose estável, permite mais pulsos. Cada
             # pulso ainda exige frente livre e respeita o limite em cm.
-            return 70, 4
+            return 150, 4
         return 25, 2
 
     def survey_turn(self):
@@ -351,14 +363,14 @@ class Navigator:
         m.selected_direction = None
         return False
 
-    def safe_forward_step(self, front, route_distance=math.inf, minimum_ms=150):
+    def safe_forward_step(self, front, route_distance=math.inf, minimum_ms=100):
         m = self.map
-        if front is None or front <= 45 or m.uncertainty > 30:
+        if front is None or front <= STOP_CM or m.uncertainty > 30:
             return None
         speed = m.arena.speed
         limit = min(speed*self.forward_limit/1000, self.scan_budget()[0]-self.since_scan,
-                    front-45, route_distance)
-        for distance in dict.fromkeys((limit, *(speed*ms/1000 for ms in (550,450,350,250,180,150)))):
+                    front-STOP_CM, route_distance)
+        for distance in dict.fromkeys((limit, *(speed*ms/1000 for ms in (1500,1200,900,700,550,450,350,250,180,150,100)))):
             if not speed*minimum_ms/1000 <= distance <= limit:
                 continue
             if m.swept_clear(distance=distance):
@@ -387,8 +399,8 @@ class Navigator:
         step = self.safe_forward_step(front) if allow_forward else None
         forward = step is not None
         options, cards = self.gap_turns()
-        freason = ("Sem eco confiável" if front is None else "Obstáculo até 45 cm"
-                   if front <= 45 else "Passagem livre" if forward else "Faixa sem folga confirmada")
+        freason = ("Sem eco confiável" if front is None else f"Obstáculo até {STOP_CM:.0f} cm"
+                   if front <= STOP_CM else "Passagem livre" if forward else "Faixa sem folga confirmada")
         m.directions = {**cards, "f": (front, freason), "b": (None, "Avaliada se os lados bloquearem")}
         if forward:
             m.selected_direction = "f"
@@ -497,6 +509,33 @@ class Navigator:
         m.directions["b"] = (step, "Pulso pelo trecho percorrido")
         m.selected_direction = "b"
         return self.move("b",step,rate)
+
+    def same_distance(self, front):
+        """Indica que o robô avançou e a distância frontal não mudou.
+
+        Compara leituras consecutivas feitas depois de pulsos de avanço
+        (tolerância de 1 cm). Duas repetições seguidas significam que as
+        rodas giraram sem tirar o chassi do lugar.
+        """
+        repeated = (front is not None and self.last_front is not None
+                    and self.forward_pulse and abs(front - self.last_front) <= 1.0)
+        self.same_front = self.same_front + 1 if repeated else 0
+        self.last_front = front
+        return self.same_front >= 2
+
+    def kick(self):
+        """Chuta um giro de 25° para um lado escolhido ao acaso.
+
+        Ignora a checagem de folga do mapa, que pode estar presa numa
+        marca errada. A ESP32 continua cortando qualquer avanço a STOP_CM.
+        """
+        self.same_front = 0
+        self.last_front = None
+        direction = random.choice(("l", "r"))
+        rate = self.map.arena.left_rate if direction == "l" else self.map.arena.right_rate
+        self.map.selected_direction = direction
+        self.notify("Distância igual · chutando giro à " + ("esquerda" if direction == "l" else "direita"))
+        return self.move(direction, 25, rate)
 
     def turn(self, degrees):
         m = self.map
@@ -615,16 +654,16 @@ class Navigator:
         m = self.map
         if self.edge_wait:
             if self.edge_wait == "Bordas restantes sem rota segura" and allow_turn:
-                # Um giro de observação ou uma ré verificada ainda pode
-                # revelar uma rota. Sem alvo, não repete avanços a esmo.
-                if self.decision(front, allow_turn=True, allow_forward=False):
+                # Uma faixa frontal verificada pode revelar outra rota
+                # antes de o robô voltar pelo trecho já percorrido.
+                if self.decision(front, allow_turn=True, allow_forward=self.valid_scan):
                     return True
             self.wait_reason = self.edge_wait
             return False
         inspecting = m.edge_target is not None
         if inspecting and not m.frontier_path:
             return self.inspect_edge(allow_turn)
-        if not inspecting and (m.frontier_target is None or not m.frontier_path or front is None or front <= 45):
+        if not inspecting and (m.frontier_target is None or not m.frontier_path or front is None or front <= STOP_CM):
             return self.decision(front,allow_turn)
         pose = m.pose
         if m.uncertainty > 30:
@@ -636,7 +675,7 @@ class Navigator:
         m.selected_gap = None
         m.selected_direction = None
         m.maneuver_blockers = {}
-        m.directions["f"] = (front,"Via planejada" if front is not None and front > 45 else "Aguardando eco livre")
+        m.directions["f"] = (front,"Via planejada" if front is not None and front > STOP_CM else "Aguardando eco livre")
         if abs(turn) > 12 and allow_turn:
             rate = m.arena.left_rate if turn < 0 else m.arena.right_rate
             for size in dict.fromkeys((min(abs(turn),25),15,10,5)):
@@ -650,7 +689,7 @@ class Navigator:
                     self.notify("Alinhando para seguir a rota")
                     if self.turn(rotation):
                         return True
-        elif abs(turn) <= 12 and front is not None and front > 45:
+        elif abs(turn) <= 12 and front is not None and front > STOP_CM:
             straight = self.straight_route_distance(m.frontier_path)
             step = self.safe_forward_step(front,straight,minimum_ms=40)
             if step is not None:
@@ -740,7 +779,10 @@ class Navigator:
                             self.map.frontier_path = []
                             break
                         self.plan_frontier()
-                    if self.pursue_frontier(self.front_probe(), allow_turn=False):
+                    front_now = self.front_probe()
+                    if self.same_distance(front_now) and self.kick():
+                        break
+                    if self.pursue_frontier(front_now, allow_turn=False):
                         continue
                     if self.quick_supported and self.pursue_frontier(self.quick_observe(), allow_turn=True):
                         continue
@@ -763,7 +805,7 @@ class Navigator:
                 return "Grave o firmware que oferece o protocolo autônomo."
             if not state["servoReady"] or not state["motorReady"] or state["motorBusy"]:
                 return "Confira o servo e a ponte H e aguarde o robô parar."
-            self.forward_limit = min(700,max(350,state.get("forwardMaxMs",350)))
+            self.forward_limit = min(1500,max(350,state.get("forwardMaxMs",350)))
             self.reverse_limit = min(120,state.get("reverseMaxMs",0))
             self.quick_supported = bool(state.get("quickProbe"))
             self.command("auto_begin")

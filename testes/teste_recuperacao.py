@@ -22,7 +22,7 @@ class RecuperacaoTest(unittest.TestCase):
         mapa = MapaAutomatico()
         nav = Navigator(None,mapa,Event(),lambda _: None)
         nav.side_readings_current = True
-        nav.scan_points = [(angle,80 if angle < 90 else 20) for angle in range(0,181,10)]
+        nav.scan_points = [(angle,80 if angle < 90 else 10) for angle in range(0,181,10)]
         with patch.object(mapa,"swept_blockers",
                           side_effect=lambda **kw: {(0,0)} if abs(kw["turn"])>10 else set()):
             self.assertEqual(nav.gap_turns()[0][0][2],-10)
@@ -60,7 +60,7 @@ class RecuperacaoTest(unittest.TestCase):
         mapa = MapaAutomatico()
         nav = Navigator(None,mapa,Event(),lambda _: None)
         nav.quick_supported = nav.valid_scan = True
-        self.assertEqual(nav.scan_budget(),(70,4))
+        self.assertEqual(nav.scan_budget(),(150,4))
         mapa.clearing[0,2] = 1
         self.assertEqual(nav.scan_budget(),(25,2))
     def test_giro_de_observacao_esquerda_e_direita(self):
@@ -172,13 +172,13 @@ class RecuperacaoTest(unittest.TestCase):
         mapa = MapaAutomatico()
         nav = Navigator(None, mapa, Event(), lambda _: None)
         nav.side_readings_current = True
-        nav.scan_points = [(a, 33 if a < 90 else 42 if a > 90 else 22.6)
+        nav.scan_points = [(a, 33 if a < 90 else 42 if a > 90 else 10)
                            for a in range(0, 181, 10)]
         mapa.frontier_target, mapa.frontier_path = (-1, 1), [(-5, 15)]
         with patch.object(mapa, "swept_blockers", return_value=set()), \
              patch.object(nav, "turn", side_effect=[False, True]) as turn, \
              patch.object(nav, "move") as move:
-            self.assertTrue(nav.pursue_frontier(22.6, allow_turn=True))
+            self.assertTrue(nav.pursue_frontier(10, allow_turn=True))
         self.assertEqual([args.args[0] for args in turn.call_args_list], [25, -25])
         self.assertEqual(mapa.selected_direction, "l")
         move.assert_not_called()
@@ -200,7 +200,7 @@ class RecuperacaoTest(unittest.TestCase):
             mapa.localized = True
             with patch.object(nav, "gap_turns", return_value=([], {})), \
                  patch.object(nav, "survey_turn") as survey:
-                self.assertTrue(nav.decision(22.6, allow_turn=True))
+                self.assertTrue(nav.decision(10, allow_turn=True))
                 survey.assert_not_called()
         self.assertEqual([args.args[0] for args in command.call_args_list],
                          ["auto_f_350", "auto_l_100", "auto_r_100", "auto_b_120"])
@@ -219,7 +219,7 @@ class RecuperacaoTest(unittest.TestCase):
         with patch.object(nav, "move") as move:
             self.assertFalse(nav.pursue_frontier(22.6, allow_turn=True))
         move.assert_not_called()
-        self.assertEqual(mapa.directions["f"], (22.6, "Obstáculo até 45 cm"))
+        self.assertEqual(mapa.directions["f"], (22.6, "Faixa sem folga confirmada"))
         self.assertEqual(mapa.directions["b"], (None, "Sem trecho recente atrás"))
         self.assertIn("sem folga", mapa.directions["r"][1])
 
@@ -287,7 +287,7 @@ class RecuperacaoTest(unittest.TestCase):
         for samples, expected in [
             ([55, 64, 65, 66, 58], 64.5),
             ([55, 65, 85], None),
-            ([65, 64, 42, 66, 65], 42),
+            ([65, 64, 10, 66, 65], 10),
             ([65, 0, 0, 64, 0], None),
         ]:
             with self.subTest(samples=samples):
@@ -358,7 +358,7 @@ class RecuperacaoTest(unittest.TestCase):
         nav.valid_scan = True
         with patch.object(nav,"move",return_value=True) as move, \
              patch.object(mapa,"swept_clear",side_effect=lambda distance: distance <= 7):
-            self.assertIsNone(nav.step_after_scan(45))
+            self.assertIsNone(nav.step_after_scan(15))
             self.assertIsNone(nav.step_after_scan(None))
             move.assert_not_called()
             self.assertTrue(nav.step_after_scan(72))
@@ -381,12 +381,55 @@ class RecuperacaoTest(unittest.TestCase):
         nav.forward_limit = 700
         with patch.object(mapa,"swept_clear",side_effect=lambda distance: distance < 5):
             self.assertEqual(nav.safe_forward_step(90),4.2)
-            self.assertIsNone(nav.safe_forward_step(45))
+            self.assertIsNone(nav.safe_forward_step(15))
             self.assertIsNone(nav.safe_forward_step(None))
         with patch.object(mapa,"swept_clear",return_value=True):
-            self.assertEqual(nav.safe_forward_step(50),5)
+            self.assertEqual(nav.safe_forward_step(20),5)
             nav.forward_limit = 350
             self.assertEqual(nav.safe_forward_step(90),9.8)
+
+    def test_frente_a_18_cm_ainda_permite_passo_curto(self):
+        # Regressão: com corte em 15 cm e eco a 18 cm sobram 3 cm, mas o passo mínimo
+        # era 4,2 cm e o robô ficava parado com espaço livre.
+        mapa = MapaAutomatico(PerfilAutomatico(speed=28))
+        nav = Navigator(None,mapa,Event(),lambda _: None)
+        with patch.object(mapa,"swept_clear",return_value=True):
+            passo = nav.safe_forward_step(18)
+        self.assertIsNotNone(passo)
+        self.assertLessEqual(passo,3)
+        self.assertIsNone(nav.safe_forward_step(15))
+
+    def test_trecho_livre_avanca_direto_ate_perto_do_obstaculo(self):
+        # Com a frente livre o robô anda um trecho longo (até 1,5 s) e só
+        # o corte de 15 cm limita o avanço quando o obstáculo está perto.
+        mapa = MapaAutomatico(PerfilAutomatico(speed=28))
+        nav = Navigator(None,mapa,Event(),lambda _: None)
+        nav.forward_limit = 1500
+        nav.quick_supported = nav.valid_scan = True
+        with patch.object(mapa,"swept_clear",return_value=True):
+            self.assertEqual(nav.safe_forward_step(300),42)
+            self.assertEqual(nav.safe_forward_step(35),20)
+
+    def test_distancia_igual_apos_avancos_chuta_giro_aleatorio(self):
+        mapa = MapaAutomatico()
+        nav = Navigator(None,mapa,Event(),lambda _: None)
+        nav.forward_pulse = True
+        self.assertFalse(nav.same_distance(60))
+        self.assertFalse(nav.same_distance(60.5))
+        self.assertTrue(nav.same_distance(60.8))
+        nav.forward_pulse = False
+        nav.same_front = 0
+        self.assertFalse(nav.same_distance(60.8))  # sem avanço não conta
+        with patch("ControleAutonomo.random.choice",return_value="r"),              patch.object(nav,"move",return_value=True) as move:
+            self.assertTrue(nav.kick())
+        move.assert_called_once_with("r",25,mapa.arena.right_rate)
+        self.assertEqual(nav.same_front,0)
+
+    def test_celula_desconhecida_atras_nao_veta_avanco_reto(self):
+        # Regressão: célula sem leitura atrás do eixo não deve impedir
+        # o robô de se afastar dela; um eco (OCCUPIED) atrás continua válido.
+        mapa = MapaAutomatico()
+        self.assertEqual(mapa.swept_blockers(distance=9),set())
 
     def test_eco_isolado_continua_provisorio_e_sai_com_leitura_alem(self):
         mapa = MapaAutomatico()
