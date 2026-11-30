@@ -307,7 +307,9 @@ class Navigator:
         # maior reduz pausas sem dispensar a verificação de folga no mapa.
         if (self.quick_supported and self.valid_scan and self.map.uncertainty <= 8
                 and not self.map.clearing):
-            return 50, 4
+            # Com folga e pose estável, permite até oito pulsos de
+            # 350 ms a 25 cm/s. Cada pulso ainda exige frente livre.
+            return 70, 4
         return 25, 2
 
     def survey_turn(self):

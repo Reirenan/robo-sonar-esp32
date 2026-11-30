@@ -42,11 +42,11 @@ class RecuperacaoTest(unittest.TestCase):
         mapa.scan([(90,None)])
         self.assertIn((0,2),mapa.tentative)
 
-    def test_tres_pulsos_em_trecho_livre_nao_forcam_varredura(self):
+    def test_oitavo_pulso_em_trecho_livre_ainda_e_permitido(self):
         mapa = MapaAutomatico()
         nav = Navigator(None,mapa,Event(),lambda _: None)
         nav.quick_supported = nav.valid_scan = True
-        nav.since_scan = 26.25
+        nav.since_scan = 61.25
         with patch.object(mapa,"swept_blockers",return_value=set()), \
              patch.object(nav,"move",return_value=True) as move:
             self.assertTrue(nav.decision(80,allow_turn=False))
@@ -60,7 +60,7 @@ class RecuperacaoTest(unittest.TestCase):
         mapa = MapaAutomatico()
         nav = Navigator(None,mapa,Event(),lambda _: None)
         nav.quick_supported = nav.valid_scan = True
-        self.assertEqual(nav.scan_budget(),(50,4))
+        self.assertEqual(nav.scan_budget(),(70,4))
         mapa.clearing[0,2] = 1
         self.assertEqual(nav.scan_budget(),(25,2))
     def test_giro_de_observacao_esquerda_e_direita(self):

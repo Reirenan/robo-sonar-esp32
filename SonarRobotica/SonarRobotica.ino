@@ -29,8 +29,10 @@ constexpr uint32_t FIRST_SETTLE_MS = 700, SERVO_STEP_MS = 45, STEP_SETTLE_MS = 3
 constexpr uint8_t SAMPLES_PER_POINT = 5, MIN_AGREEING_SAMPLES = 3;
 constexpr uint8_t QUICK_FIRST = 30, QUICK_LAST = 150, QUICK_ANGLE_STEP = 30;
 constexpr uint8_t QUICK_POINTS = 5, QUICK_SAMPLES = 3;
-constexpr uint8_t FAST_SERVO_STEP_DEG = 3;
-constexpr uint32_t QUICK_SERVO_STEP_MS = 45, QUICK_SETTLE_MS = 220;
+// A varredura autônoma acelera apenas entre os pontos. A espera para
+// acomodação antes de coletar ecos continua igual em cada modo.
+constexpr uint8_t FAST_SERVO_STEP_DEG = 5;
+constexpr uint32_t FAST_SERVO_STEP_MS = 35, QUICK_SETTLE_MS = 220;
 constexpr char AP_NAME[] = "Robo-Sonar";
 constexpr char AP_PASSWORD[] = "sonar-2026";
 
@@ -173,7 +175,7 @@ bool setAngle(uint8_t requested) {
 
 uint32_t scanDelay() {
   if (angle == scanTarget) return quickScan ? QUICK_SETTLE_MS : STEP_SETTLE_MS;
-  return quickScan ? QUICK_SERVO_STEP_MS : SERVO_STEP_MS;
+  return fastServoSweep ? FAST_SERVO_STEP_MS : SERVO_STEP_MS;
 }
 
 void prepareScanMove(uint8_t target) {
