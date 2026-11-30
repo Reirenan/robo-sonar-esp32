@@ -323,3 +323,10 @@ class RecuperacaoTest(unittest.TestCase):
             pose = mapa.pose
             mapa.scan(points)
             recognize.assert_called_once_with(mapa.cells, pose, points, 12, allow_translation=True)
+
+    def test_avanco_mais_rapido_mantem_estimativa_anterior_da_re(self):
+        mapa = MapaAutomatico(PerfilAutomatico(speed=28, reverse_speed=25))
+        mapa.integrate("f", 350)
+        self.assertAlmostEqual(mapa.pose.y, 9.8)
+        mapa.integrate("b", 120)
+        self.assertAlmostEqual(mapa.pose.y, 6.8)

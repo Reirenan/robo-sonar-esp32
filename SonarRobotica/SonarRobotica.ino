@@ -8,6 +8,9 @@ constexpr uint8_t SERVO = 22, TRIG = 18, ECHO = 19;
 constexpr uint8_t LEFT_ENABLE = 13, LEFT_FWD = 26, LEFT_REV = 25;
 constexpr uint8_t RIGHT_ENABLE = 4, RIGHT_FWD = 33, RIGHT_REV = 32;
 constexpr uint8_t PWM_LEFT = 175, PWM_RIGHT = 180;
+// Mantém a diferença de cinco unidades entre as rodas no avanço USB.
+// Giros, ré e o teste manual usam o PWM já calibrado.
+constexpr uint8_t AUTO_FORWARD_PWM_LEFT = 195, AUTO_FORWARD_PWM_RIGHT = 200;
 constexpr uint32_t MOTOR_TEST_MS = 1000, MOTOR_SETTLE_MS = 750;
 constexpr uint32_t ADVANCE_LIMIT_MS = 5000, ADVANCE_WATCHDOG_MS = 450;
 constexpr float OBSTACLE_CM = 45.0f;
@@ -140,7 +143,9 @@ bool startMotion(uint32_t durationMs, char direction) {
   digitalWrite(RIGHT_REV, rightReverse ? HIGH : LOW);
   digitalWrite(LEFT_FWD, leftReverse ? LOW : HIGH);
   digitalWrite(RIGHT_FWD, rightReverse ? LOW : HIGH);
-  const bool powered = ledcWrite(LEFT_ENABLE, PWM_LEFT) && ledcWrite(RIGHT_ENABLE, PWM_RIGHT);
+  const uint8_t leftPwm = direction == 'f' ? AUTO_FORWARD_PWM_LEFT : PWM_LEFT;
+  const uint8_t rightPwm = direction == 'f' ? AUTO_FORWARD_PWM_RIGHT : PWM_RIGHT;
+  const bool powered = ledcWrite(LEFT_ENABLE, leftPwm) && ledcWrite(RIGHT_ENABLE, rightPwm);
   const int64_t now = esp_timer_get_time();
   autoStartedUs = direction && powered ? now : 0;
   motorDeadline = now + durationMs * 1000ULL;

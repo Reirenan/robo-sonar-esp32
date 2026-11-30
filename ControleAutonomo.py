@@ -307,8 +307,8 @@ class Navigator:
         # maior reduz pausas sem dispensar a verificação de folga no mapa.
         if (self.quick_supported and self.valid_scan and self.map.uncertainty <= 8
                 and not self.map.clearing):
-            # Com folga e pose estável, permite até oito pulsos de
-            # 350 ms a 25 cm/s. Cada pulso ainda exige frente livre.
+            # Com folga e pose estável, permite mais pulsos. Cada
+            # pulso ainda exige frente livre e respeita o limite em cm.
             return 70, 4
         return 25, 2
 
@@ -459,8 +459,9 @@ class Navigator:
         # Reserva 0,5 cm na origem e não extrapola o trecho já percorrido.
         # A folga é conferida ao longo do pulso, com o retângulo do chassi.
         remaining = dx*fx+dy*fy-.5
-        step = min(remaining,m.arena.speed*self.reverse_limit/1000)
-        if step < m.arena.speed*.040:
+        rate = m.arena.reverse_speed or m.arena.speed
+        step = min(remaining,rate*self.reverse_limit/1000)
+        if step < rate*.040:
             m.directions["b"] = (None, "Limite do trecho percorrido")
             return False
         for cm in range(math.ceil(step)+1):
@@ -470,7 +471,7 @@ class Navigator:
                 return False
         m.directions["b"] = (step, "Pulso pelo trecho percorrido")
         m.selected_direction = "b"
-        return self.move("b",step,m.arena.speed)
+        return self.move("b",step,rate)
 
     def turn(self, degrees):
         m = self.map

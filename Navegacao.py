@@ -291,7 +291,10 @@ class Map:
         seconds = elapsed_ms / 1000
         if direction in {"f","b"}:
             sign = -1 if direction == "b" else 1
-            dx, dy = relative(90, sign * self.arena.speed * seconds, pose.heading)
+            speed = self.arena.speed
+            if direction == "b":
+                speed = getattr(self.arena, "reverse_speed", None) or speed
+            dx, dy = relative(90, sign * speed * seconds, pose.heading)
             self.pose = Pose(pose.x + dx, pose.y + dy, pose.heading)
             self.trail.append(self.pose)
         else:
@@ -339,6 +342,7 @@ class PerfilAutomatico:
     left_rate: float = 100
     right_rate: float = 100
     sensor_forward: float = 0  # Distância do centro do chassi ao eixo do sonar, em cm.
+    reverse_speed: float | None = None
 
     @property
     def radius(self):

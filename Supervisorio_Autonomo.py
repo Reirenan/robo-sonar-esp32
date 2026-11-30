@@ -12,7 +12,9 @@ from Navegacao import CELL, FREE, Map, MapaAutomatico, OCCUPIED, PerfilAutomatic
 
 # O sonar fica na ponta do chassi de 30 cm. Os 12 cm são uma
 # estimativa inicial entre o centro de giro e o eixo vertical do servo.
-PERFIL_MONTAGEM = PerfilAutomatico(sensor_forward=12)
+# O avanço a PWM 195/200 usa uma estimativa inicial de velocidade.
+# A ré mantém a estimativa anterior porque seu PWM continua 175/180.
+PERFIL_MONTAGEM = PerfilAutomatico(sensor_forward=12, speed=28, reverse_speed=25)
 SESSION = Path(__file__).resolve().with_name("mapa-sessao.json")
 
 
