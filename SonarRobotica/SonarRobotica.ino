@@ -34,8 +34,10 @@ constexpr uint8_t QUICK_FIRST = 30, QUICK_LAST = 150, QUICK_ANGLE_STEP = 30;
 constexpr uint8_t QUICK_POINTS = 5, QUICK_SAMPLES = 3;
 // A varredura autônoma acelera apenas entre os pontos. A espera para
 // acomodação antes de coletar ecos continua igual em cada modo.
-constexpr uint8_t FAST_SERVO_STEP_DEG = 5;
-constexpr uint32_t FAST_SERVO_STEP_MS = 35, QUICK_SETTLE_MS = 220;
+constexpr uint8_t FAST_SERVO_STEP_DEG = 10;
+constexpr uint32_t FAST_SERVO_STEP_MS = 30;
+constexpr uint32_t PANORAMA_SETTLE_MS = 140, QUICK_SETTLE_MS = 180;
+constexpr uint32_t FAST_END_SETTLE_MS = 220;
 constexpr char AP_NAME[] = "Robo-Sonar";
 constexpr char AP_PASSWORD[] = "sonar-2026";
 
@@ -63,6 +65,7 @@ enum class AdvanceEnd { none, obstacle, noEcho, timeLimit, motorFailure };
 struct Reading {
   uint8_t angle;
   float distance;
+  uint8_t samples;
 };
 
 ScanState scanState = ScanState::idle;
@@ -179,8 +182,11 @@ bool setAngle(uint8_t requested) {
 }
 
 uint32_t scanDelay() {
-  if (angle == scanTarget) return quickScan ? QUICK_SETTLE_MS : STEP_SETTLE_MS;
-  return fastServoSweep ? FAST_SERVO_STEP_MS : SERVO_STEP_MS;
+  if (angle != scanTarget) return fastServoSweep ? FAST_SERVO_STEP_MS : SERVO_STEP_MS;
+  if (!fastServoSweep) return STEP_SETTLE_MS;
+  // O primeiro deslocamento e o retorno ao centro são maiores.
+  if (scanState == ScanState::homing || scanState == ScanState::returning) return FAST_END_SETTLE_MS;
+  return quickScan ? QUICK_SETTLE_MS : PANORAMA_SETTLE_MS;
 }
 
 void prepareScanMove(uint8_t target) {
@@ -264,8 +270,8 @@ void updateAuto() {
 
 void startScan(bool quick, bool autonomous = false) {
   quickScan = quick;
-  // Na busca USB, só aceleramos o deslocamento entre ângulos. A leitura
-  // completa mantém 19 posições, cinco ecos e o mesmo tempo de acomodação.
+  // A busca USB mantém a cobertura angular. Na panorâmica completa,
+  // três ecos coerentes bastam e os pontos difíceis recebem até cinco.
   fastServoSweep = quick || autonomous;
   count = 0;
   scanEchoes = 0;
@@ -393,13 +399,20 @@ void updateScan() {
     ++scanValidEchoes;
     validSamples[validCount++] = cm;
   }
-  if (++tries < (quickScan ? QUICK_SAMPLES : SAMPLES_PER_POINT)) {
+  ++tries;
+  const bool earlyCheck = fastServoSweep && !quickScan && tries == MIN_AGREEING_SAMPLES;
+  const bool finished = tries >= (quickScan ? QUICK_SAMPLES : SAMPLES_PER_POINT);
+  const float filtered = (earlyCheck || finished) ? filteredDistance() : -1.0f;
+  // Nunca encerra cedo se os primeiros ecos atravessam o limiar de
+  // parada. A faixa de segurança merece as cinco amostras completas.
+  const bool crossesLimit = earlyCheck && filtered >= 0 &&
+                            validSamples[0] <= OBSTACLE_CM && validSamples[validCount - 1] > OBSTACLE_CM;
+  if (!finished && !(earlyCheck && filtered >= 0 && !crossesLimit)) {
     pingAt = startedAt + PING_MS;
     return;
   }
 
-  const float filtered = filteredDistance();
-  readings[count++] = {angle, filtered};
+  readings[count++] = {angle, filtered, tries};
   if (filtered >= 0) Serial.printf("[SONAR] %u graus | %.1f cm\n", unsigned(angle), filtered);
   else Serial.printf("[SONAR] %u graus | sem eco confiavel\n", unsigned(angle));
 
@@ -487,7 +500,7 @@ String buildState() {
   for (uint8_t i = 0; i < count; ++i) {
     if (i) json += ',';
     json += '[';
-    for (uint8_t j = 0; j < (quickScan ? QUICK_SAMPLES : SAMPLES_PER_POINT); ++j) {
+    for (uint8_t j = 0; j < readings[i].samples; ++j) {
       if (j) json += ',';
       json += String(rawPulses[i][j]);
     }
