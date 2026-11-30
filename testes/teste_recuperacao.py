@@ -142,7 +142,7 @@ class RecuperacaoTest(unittest.TestCase):
         nav = Navigator(None, mapa, Event(), lambda _: None)
         mapa.frontier_target = (2, 0)
         mapa.frontier_path = [(10, 0)]
-        with patch.object(mapa, "swept_clear", return_value=False), \
+        with patch.object(mapa, "swept_clear", side_effect=lambda distance=0,turn=0: turn == 0), \
              patch.object(mapa, "swept_blockers", return_value=set()), \
              patch.object(nav, "plan_frontier"), \
              patch.object(nav, "move", return_value=True) as move:
@@ -361,3 +361,27 @@ class RecuperacaoTest(unittest.TestCase):
             move.assert_not_called()
             self.assertTrue(nav.step_after_scan(72))
             move.assert_called_once_with("f",7,28)
+
+    def test_avanco_alcanca_dois_pontos_retos_sem_passar_da_curva(self):
+        mapa = MapaAutomatico(PerfilAutomatico(speed=28))
+        nav = Navigator(None,mapa,Event(),lambda _: None)
+        nav.forward_limit = 700
+        mapa.frontier_target = (1,2)
+        mapa.frontier_path = [(0,10),(0,20),(10,20)]
+        with patch.object(mapa,"swept_clear",return_value=True), \
+             patch.object(nav,"move",return_value=True) as move:
+            self.assertTrue(nav.pursue_frontier(90,allow_turn=True))
+        move.assert_called_once_with("f",19.6,28)
+
+    def test_avanco_encurta_antes_do_obstaculo_ou_da_limpeza_incompleta(self):
+        mapa = MapaAutomatico(PerfilAutomatico(speed=28))
+        nav = Navigator(None,mapa,Event(),lambda _: None)
+        nav.forward_limit = 700
+        with patch.object(mapa,"swept_clear",side_effect=lambda distance: distance < 5):
+            self.assertEqual(nav.safe_forward_step(90),4.2)
+            self.assertIsNone(nav.safe_forward_step(45))
+            self.assertIsNone(nav.safe_forward_step(None))
+        with patch.object(mapa,"swept_clear",return_value=True):
+            self.assertEqual(nav.safe_forward_step(50),5)
+            nav.forward_limit = 350
+            self.assertEqual(nav.safe_forward_step(90),9.8)

@@ -5,7 +5,7 @@ import math
 import time
 from statistics import median
 
-from Navegacao import MapaAutomatico, cell, delta, midpoint, relative, returns
+from Navegacao import CELL, MapaAutomatico, cell, delta, midpoint, relative, returns
 
 
 @dataclass(frozen=True)
@@ -63,6 +63,7 @@ class Navigator:
         self.advanced_since_scan = False
         self.turn_budget_used = 0
         self.last_direction = None
+        self.forward_limit = 350
         self.reverse_limit = 0
         self.rear_origin = None
         self.rear_heading = None
@@ -159,9 +160,9 @@ class Navigator:
         return front
 
     def move(self, direction, amount, rate):
-        # O pulso é indivisível na placa e limitado a 350 ms. Após cada pulso,
-        # a próxima decisão só ocorre com as rodas paradas e um mapa atualizado.
-        limit = self.reverse_limit if direction == "b" else 350
+        # A ESP32 verifica a frente durante o avanço. O supervisório
+        # só decide a próxima manobra depois que as rodas param.
+        limit = {"b": self.reverse_limit, "f": self.forward_limit}.get(direction,350)
         duration = min(limit, int(amount / rate * 1000))
         if duration < 40:
             return False
@@ -350,19 +351,41 @@ class Navigator:
         m.selected_direction = None
         return False
 
+    def safe_forward_step(self, front, route_distance=math.inf, minimum_ms=150):
+        m = self.map
+        if front is None or front <= 45 or m.uncertainty > 30:
+            return None
+        speed = m.arena.speed
+        limit = min(speed*self.forward_limit/1000, self.scan_budget()[0]-self.since_scan,
+                    front-45, route_distance)
+        for distance in dict.fromkeys((limit, *(speed*ms/1000 for ms in (550,450,350,250,180,150)))):
+            if not speed*minimum_ms/1000 <= distance <= limit:
+                continue
+            if m.swept_clear(distance=distance):
+                m.maneuver_blockers.pop("f",None)
+                return distance
+            m.maneuver_blockers["f"] = m.swept_blockers(distance=distance)
+        return None
+
+    def straight_route_distance(self, path):
+        pose = self.map.pose
+        fx,fy = relative(90,1,pose.heading)
+        distance = 0.0
+        for x,y in path:
+            dx,dy = x-pose.x,y-pose.y
+            ahead = dx*fx+dy*fy
+            if ahead <= distance or abs(dx*fy-dy*fx) > CELL/2:
+                break
+            distance = ahead
+        return distance
+
     def decision(self, front, allow_turn, allow_forward=True):
         m = self.map
         m.selected_direction = None
         m.selected_gap = None
         m.maneuver_blockers = {}
-        distance_budget, _ = self.scan_budget()
-        step = min(m.arena.speed*.350,distance_budget-self.since_scan)
-        forward = allow_forward and front is not None and front > 45 and step >= m.arena.speed*.040
-        if forward:
-            blockers = m.swept_blockers(distance=step)
-            if blockers:
-                m.maneuver_blockers["f"] = blockers
-            forward = not blockers and m.uncertainty <= 30
+        step = self.safe_forward_step(front) if allow_forward else None
+        forward = step is not None
         options, cards = self.gap_turns()
         freason = ("Sem eco confiável" if front is None else "Obstáculo até 45 cm"
                    if front <= 45 else "Passagem livre" if forward else "Faixa sem folga confirmada")
@@ -628,8 +651,9 @@ class Navigator:
                     if self.turn(rotation):
                         return True
         elif abs(turn) <= 12 and front is not None and front > 45:
-            step = min(math.hypot(dx,dy),m.arena.speed*.350,self.scan_budget()[0]-self.since_scan)
-            if step >= m.arena.speed*.040 and m.swept_clear(distance=step):
+            straight = self.straight_route_distance(m.frontier_path)
+            step = self.safe_forward_step(front,straight,minimum_ms=40)
+            if step is not None:
                 m.selected_direction = "f"
                 known = any(visit[:2] == cell(*waypoint) for visit in m.visited)
                 if inspecting:
@@ -664,18 +688,13 @@ class Navigator:
         m = self.map
         if not self.valid_scan or m.uncertainty > 30 or m.edge_target == cell(m.pose.x,m.pose.y):
             return None
-        if front is None or front <= 45:
-            return None
-        # Prefere o pulso completo. Pulsos muito curtos podem energizar as
-        # rodas sem tirar o chassi do repouso. Só tenta tamanhos com folga.
-        for duration in (350,250,180):
-            step = m.arena.speed*duration/1000
-            if m.swept_clear(distance=step):
-                m.selected_direction = "f"
-                m.selected_gap = None
-                m.directions["f"] = (front, "Passo após varredura")
-                self.notify("Passo após varredura · frente livre")
-                return self.move("f",step,m.arena.speed)
+        step = self.safe_forward_step(front)
+        if step is not None:
+            m.selected_direction = "f"
+            m.selected_gap = None
+            m.directions["f"] = (front, "Passo após varredura")
+            self.notify("Passo após varredura · frente livre")
+            return self.move("f",step,m.arena.speed)
         return None
 
     def explore(self):
@@ -744,6 +763,7 @@ class Navigator:
                 return "Grave o firmware que oferece o protocolo autônomo."
             if not state["servoReady"] or not state["motorReady"] or state["motorBusy"]:
                 return "Confira o servo e a ponte H e aguarde o robô parar."
+            self.forward_limit = min(700,max(350,state.get("forwardMaxMs",350)))
             self.reverse_limit = min(120,state.get("reverseMaxMs",0))
             self.quick_supported = bool(state.get("quickProbe"))
             self.command("auto_begin")

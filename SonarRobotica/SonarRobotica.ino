@@ -20,7 +20,8 @@ constexpr uint16_t SERVO_MIN_US = 1000, SERVO_MAX_US = 2000;
 // Nesta montagem o pulso menor apontava para a direita. O mapa sempre
 // recebe o ângulo lógico: 0° à esquerda, 90° à frente, 180° à direita.
 constexpr bool REVERSE_SERVO = true;
-constexpr uint32_t AUTO_MAX_MS = 350, AUTO_REVERSE_MS = 120, AUTO_LEASE_MS = 2500;
+constexpr uint32_t AUTO_TURN_MS = 350, AUTO_FORWARD_MS = 700;
+constexpr uint32_t AUTO_REVERSE_MS = 120, AUTO_LEASE_MS = 2500;
 constexpr uint16_t MAX_CM = 400;
 constexpr uint8_t ANGLE_STEP = 10, LEFT_ANGLE = 0, LAST_ANGLE = 180;
 constexpr uint8_t CENTER_ANGLE = LAST_ANGLE / 2;
@@ -231,7 +232,8 @@ int startAuto(const char* action, const char*& error) {
     return 400;
   }
   const unsigned long duration = strtoul(action + 7, &end, 10);
-  const uint32_t maxDuration = direction == 'b' ? AUTO_REVERSE_MS : AUTO_MAX_MS;
+  const uint32_t maxDuration = direction == 'f' ? AUTO_FORWARD_MS
+                             : direction == 'b' ? AUTO_REVERSE_MS : AUTO_TURN_MS;
   if (*end || duration < 40 || duration > maxDuration) {
     error = "Duração inválida para este sentido de tração.";
     return 400;
@@ -475,6 +477,8 @@ String buildState() {
   }
   json += ",\"autoVersion\":1,\"autoElapsedMs\":";
   json += String(elapsed);
+  json += ",\"forwardMaxMs\":";
+  json += String(AUTO_FORWARD_MS);
   json += ",\"reverseMaxMs\":";
   json += String(AUTO_REVERSE_MS);
   json += ",\"autoActive\":";
