@@ -98,7 +98,7 @@ class RecuperacaoTest(unittest.TestCase):
             self.assertEqual(front,80)
             raise StopRequested
 
-        with patch.object(nav,"observe") as observe, patch.object(nav,"plan_frontier"), patch.object(nav,"pursue_frontier",side_effect=pursue), patch.object(nav,"quick_observe",return_value=80) as quick:
+        with patch.object(nav,"observe") as observe, patch.object(nav,"plan_frontier"), patch.object(nav,"pursue_frontier",side_effect=pursue), patch.object(nav,"quick_observe",return_value=80) as quick, patch.object(nav,"front_probe",return_value=None):
             with self.assertRaises(StopRequested):
                 nav.explore()
         observe.assert_called_once()
@@ -330,3 +330,34 @@ class RecuperacaoTest(unittest.TestCase):
         self.assertAlmostEqual(mapa.pose.y, 9.8)
         mapa.integrate("b", 120)
         self.assertAlmostEqual(mapa.pose.y, 6.8)
+
+    def test_apos_varrer_avanca_antes_de_outro_giro_se_frente_livre(self):
+        from ControleAutonomo import StopRequested
+        mapa = MapaAutomatico(PerfilAutomatico(speed=28))
+        mapa.cells.update({(x,y): FREE for x in range(-4,5) for y in range(-4,9)})
+        nav = Navigator(None,mapa,Event(),lambda _: None)
+        nav.valid_scan = True
+        nav.scan_points = [(90,None)]
+        mapa.frontier_target = (-2,0)
+        mapa.frontier_path = [(-15,5)]
+        with patch.object(nav,"observe"), patch.object(nav,"plan_frontier"), \
+             patch.object(nav,"pursue_frontier") as route, \
+             patch.object(nav,"front_probe",return_value=80) as probe, \
+             patch.object(nav,"move",side_effect=StopRequested) as move:
+            with self.assertRaises(StopRequested):
+                nav.explore()
+        move.assert_called_once_with("f",9.8,28)
+        route.assert_not_called()
+        probe.assert_called_once_with(sample_count=5)
+
+    def test_passo_apos_varrer_exige_eco_e_folga(self):
+        mapa = MapaAutomatico(PerfilAutomatico(speed=28))
+        nav = Navigator(None,mapa,Event(),lambda _: None)
+        nav.valid_scan = True
+        with patch.object(nav,"move",return_value=True) as move, \
+             patch.object(mapa,"swept_clear",side_effect=lambda distance: distance <= 7):
+            self.assertIsNone(nav.step_after_scan(45))
+            self.assertIsNone(nav.step_after_scan(None))
+            move.assert_not_called()
+            self.assertTrue(nav.step_after_scan(72))
+            move.assert_called_once_with("f",7,28)

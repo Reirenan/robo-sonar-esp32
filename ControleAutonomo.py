@@ -60,6 +60,7 @@ class Navigator:
         self.survey_turns = Counter()
         self.survey_turn_pending = False
         self.since_scan = 0.0
+        self.advanced_since_scan = False
         self.turn_budget_used = 0
         self.last_direction = None
         self.reverse_limit = 0
@@ -181,6 +182,7 @@ class Navigator:
         outcome = state["autoEnd"]
         if self.automatic and elapsed:
             if direction == "f":
+                self.advanced_since_scan = True
                 if (self.rear_origin is None or abs(delta(before.heading,self.rear_heading)) > 5
                         or time.monotonic()-self.forward_at > 90):
                     self.rear_origin, self.rear_heading = before, before.heading
@@ -657,12 +659,43 @@ class Navigator:
             return False
         return self.decision(front,allow_turn=True)
 
+    def step_after_scan(self, front):
+        """Tenta um avanço útil quando o último ciclo ficou sem sair do lugar."""
+        m = self.map
+        if not self.valid_scan or m.uncertainty > 30 or m.edge_target == cell(m.pose.x,m.pose.y):
+            return None
+        if front is None or front <= 45:
+            return None
+        # Prefere o pulso completo. Pulsos muito curtos podem energizar as
+        # rodas sem tirar o chassi do repouso. Só tenta tamanhos com folga.
+        for duration in (350,250,180):
+            step = m.arena.speed*duration/1000
+            if m.swept_clear(distance=step):
+                m.selected_direction = "f"
+                m.selected_gap = None
+                m.directions["f"] = (front, "Passo após varredura")
+                self.notify("Passo após varredura · frente livre")
+                return self.move("f",step,m.arena.speed)
+        return None
+
     def explore(self):
         while True:
             self.observe()
             self.plan_frontier()
             front = dict(self.scan_points).get(90)
-            moved = self.pursue_frontier(front,allow_turn=True)
+            advanced = self.advanced_since_scan
+            self.advanced_since_scan = False
+            step = None
+            if not advanced:
+                if front is None and self.valid_scan:
+                    self.notify("Confirmando eco frontal · rodas paradas")
+                    front = self.front_probe(sample_count=5)
+                step = self.step_after_scan(front)
+            # Um pulso vetado na placa invalida a leitura que o autorizou.
+            # Mantém a busca de desvio, sem reaproveitar o eco antigo.
+            if step is False:
+                front = None
+            moved = step is True or self.pursue_frontier(front,allow_turn=True)
             if not moved and self.quick_supported and any(self.map.maneuver_blockers.values()):
                 self.notify("Reavaliando a margem da manobra")
                 moved = self.pursue_frontier(self.quick_observe(),allow_turn=True)
