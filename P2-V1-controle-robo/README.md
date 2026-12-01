@@ -1,4 +1,4 @@
-# P2-V1 — Controle de posição do robô
+# Robô de Teseu — Controle de posição (P2-V1)
 
 O ESP32 controla os motores e conta os pulsos dos encoders. O supervisório em Streamlit conecta ao robô por Wi-Fi, inicia e para os ensaios e exibe os dados.
 
