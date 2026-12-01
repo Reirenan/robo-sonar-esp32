@@ -2,6 +2,15 @@
 
 O ESP32 controla os motores e conta os pulsos dos encoders. O supervisório em Streamlit conecta ao robô por Wi-Fi, inicia e para os ensaios e exibe os dados.
 
+## Equipe
+
+- Renan de Jesus Montenegro da Silva
+- Ryan Carlos Silva Reis
+- Alice Fernanda Borges Chaves
+- Silas Henrique de Matos Cerqueira
+- Wallace Max Correia da Silva
+- Wesley Ithalo Santos Coelho
+
 ## 1. Baixar o projeto
 
 No GitHub, selecione a branch `P2-V1-controle-robo`, baixe o ZIP e extraia. Abra a pasta `P2-V1-controle-robo` que contém `ihm/` e `esp32/`.
