@@ -1,4 +1,4 @@
-# Projeto: Robô de Teseu
+# Robô de Teseu
 
 3ª avaliação de Robótica
 

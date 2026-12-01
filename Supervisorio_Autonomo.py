@@ -26,7 +26,7 @@ class Panel:
         self.stop = Event()
         self.thread = None
         self.target = SESSION
-        root.title("Robô sonar · mapa da arena")
+        root.title("Robô de Teseu")
         root.geometry("1120x760")
         root.minsize(810, 550)
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -35,7 +35,7 @@ class Panel:
         body.pack(fill="both",expand=True)
         toolbar = ttk.Frame(body)
         toolbar.pack(fill="x")
-        ttk.Label(toolbar,text="Mapa da arena",font=("Segoe UI",17,"bold")).pack(side="left",padx=(0,20))
+        ttk.Label(toolbar,text="Robô de Teseu",font=("Segoe UI",17,"bold")).pack(side="left",padx=(0,20))
         self.start_button = ttk.Button(toolbar,text="Iniciar",command=self.start)
         self.start_button.pack(side="left",padx=(0,6))
         self.stop_button = ttk.Button(toolbar,text="Parar (Esc)",command=self.stop.set,state="disabled")
