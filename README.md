@@ -1,4 +1,15 @@
-# 3ª avaliação de Robótica
+# Projeto: Robô de Teseu
+
+3ª avaliação de Robótica
+
+## Integrantes da equipe
+
+- Renan de Jesus Montenegro da Silva
+- Ryan Carlos Silva Reis
+- Alice Fernanda Borges Chaves
+- Silas Henrique de Matos Cerqueira
+- Wallace Max Correia da Silva
+- Wesley Ithalo Santos Coelho
 
 ## Abrir e testar
 
